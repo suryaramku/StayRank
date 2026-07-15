@@ -1,0 +1,18 @@
+# Data (large files - regenerate with src/data/loader.py)
+data/albany/*.csv.gz
+data/albany/*.csv
+data/albany/processed/
+
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+.venv/
+venv/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store

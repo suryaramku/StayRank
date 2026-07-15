@@ -1,0 +1,120 @@
+# config.yaml — Single source of truth for all tunable parameters
+
+# Data paths
+data:
+  raw_dir: "data/albany"
+  processed_dir: "data/albany/processed"
+
+# Models
+models:
+  embedding: "all-MiniLM-L6-v2"
+  cross_encoder: "cross-encoder/ms-marco-MiniLM-L-6-v2"
+
+# Graph construction
+graph:
+  jaccard_threshold: 0.5
+  max_feature_prevalence: 0.80  # drop amenity features above this prevalence
+
+# Pipeline
+pipeline:
+  vector_search_top_k: 50
+  cross_encoder_reviews_per_listing: 10
+  cross_encoder_top_scores: 3
+  final_top_k: 10
+  min_candidates_after_filter: 10
+
+# TOPSIS weights: [cosine, pagerank, wilson, review_relevance, price_inv]
+weights:
+  base: [0.25, 0.15, 0.20, 0.25, 0.15]
+  adjustments:
+    price_boost: 0.10
+    vibe_boost: 0.10
+    amenity_boost: 0.08
+
+# Query understanding
+signals:
+  price:
+    - cheap
+    - budget
+    - affordable
+    - inexpensive
+    - deal
+  vibe:
+    - quiet
+    - peaceful
+    - romantic
+    - cozy
+    - relaxing
+    - fun
+    - lively
+    - clean
+    - comfortable
+    - modern
+    - charming
+    - spacious
+  amenity:
+    - hot tub
+    - pool
+    - fireplace
+    - parking
+    - kitchen
+    - workspace
+    - pet
+    - view
+    - balcony
+    - garden
+
+# Room type aliases (what users type → actual values in data)
+room_type_aliases:
+  entire: "Entire home/apt"
+  whole: "Entire home/apt"
+  apartment: "Entire home/apt"
+  house: "Entire home/apt"
+  private: "Private room"
+  private room: "Private room"
+  shared: "Shared room"
+  shared room: "Shared room"
+  hotel: "Hotel room"
+
+# Amenity categories (keyword → binary feature mapping)
+amenity_categories:
+  has_hot_tub: [hot tub, sauna, jacuzzi]
+  has_pool: [pool, swimming pool]
+  has_fireplace: [fireplace, wood stove, wood-burning]
+  has_ac: [air conditioning, central air, ac - split type, window ac unit, portable air conditioning]
+  has_outdoor_space: [patio, balcony, garden, bbq, grill, fire pit, outdoor furniture, backyard, deck, yard]
+  has_view: [mountain view, lake view, waterfront, river view, garden view]
+  has_self_checkin: [self check-in, lockbox, keypad, smart lock]
+  has_private_entrance: [private entrance]
+  has_workspace: [dedicated workspace, ethernet, monitor]
+  has_wifi: [wifi]
+  has_full_kitchen: [kitchen, oven, stove, dishwasher]
+  has_coffee: [coffee maker, coffee, espresso]
+  has_free_parking: [free parking, free street parking, free parking on premises]
+  has_washer_dryer: [washer, dryer, laundry]
+  is_pet_friendly: [pets allowed]
+  is_family_friendly: [crib, high chair, children, baby, pack n play]
+  has_entertainment: [tv, game console, sound system, books and reading material, board games]
+  has_security: [exterior security cameras, smoke alarm, carbon monoxide alarm, fire extinguisher]
+  has_heating: [heating, central heating, radiant heating, heating - split type ductless system]
+  has_bathtub: [bathtub]
+  allows_long_stays: [long term stays allowed]
+  has_outdoor_dining: [outdoor dining area, barbecue utensils]
+  is_single_level: [single level home]
+  has_elevator: [elevator]
+  has_lock_on_bedroom: [lock on bedroom door]
+
+# Embedding text construction — which amenities to include in listing text
+embedding_amenity_labels:
+  has_hot_tub: "hot tub"
+  has_pool: "pool"
+  has_fireplace: "fireplace"
+  has_ac: "air conditioning"
+  has_outdoor_space: "outdoor space"
+  has_view: "scenic view"
+  has_workspace: "workspace"
+  has_free_parking: "free parking"
+  is_pet_friendly: "pet friendly"
+  is_family_friendly: "family friendly"
+  has_self_checkin: "self check-in"
+  has_washer_dryer: "washer and dryer"
