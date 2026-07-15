@@ -101,6 +101,6 @@ python -m src.pipeline "quiet cabin in the woods with a hot tub"
 
 - **Jaccard over cosine for amenity similarity**: Amenity features are binary (yes/no). Jaccard is designed for set comparison and ignores shared absences.
 - **Personalized PageRank over global**: Global PageRank just finds popular listings. PPR seeds on query-relevant candidates so authority scores are query-aware.
-- **Cross-encoder over VADER sentiment**: VADER only measures positivity. Cross-encoder answers "do reviews describe what the user actually wants?" — much more useful signal.
+- ** Why Cross-encoder**: Cross-encoder answers "do reviews describe what the user actually wants?" — much more useful signal.
 - **TOPSIS over weighted sum**: TOPSIS penalizes being terrible on any single dimension. A listing that's consistently good across all criteria beats one that's amazing on one but bad on others.
 - **Wilson score over raw ratings**: A 5.0★ from 2 reviews is less trustworthy than 4.7★ from 200 reviews. Wilson gives a confidence-adjusted lower bound.
