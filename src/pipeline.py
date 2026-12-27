@@ -1,8 +1,9 @@
 """query in → ranked recommendations out."""
 
-import re
+from src.constraints import parse_constraints, apply_constraints
 import pickle
-import numpy as np
+import sqlite3
+from src.local import DB, search
 import pandas as pd
 from pathlib import Path
 
@@ -13,52 +14,6 @@ from src.scoring.cross_encoder import ReviewScorer
 from src.ranking.topsis import topsis
 
 PROCESSED_DIR = Path(CONFIG['data']['processed_dir'])
-
-
-def parse_constraints(query):
-    """pull hard constraints (price cap, room type) out of the query string."""
-    constraints = {}
-
-    price_match = re.search(
-        r'(?:under|below|less than|cheaper than|max|<)\s*\$?\s*(\d+)',
-        query, re.IGNORECASE
-    )
-    if price_match:
-        constraints['max_price'] = float(price_match.group(1))
-
-    query_lower = query.lower()
-    for alias, room_type in CONFIG['room_type_aliases'].items():
-        if alias in query_lower:
-            constraints['room_type'] = room_type
-            break
-
-    return constraints
-
-
-def apply_constraints(candidate_ids, listings, constraints):
-    """filter out candidates that violate constraints. relaxes if too few remain."""
-    if not constraints:
-        return candidate_ids
-
-    min_candidates = CONFIG['pipeline']['min_candidates_after_filter']
-    filtered = []
-
-    for lid in candidate_ids:
-        if lid not in listings.index:
-            continue
-        row = listings.loc[lid]
-
-        if 'max_price' in constraints and row['price_per_night'] > constraints['max_price']:
-            continue
-        if 'room_type' in constraints and row['room_type'] != constraints['room_type']:
-            continue
-
-        filtered.append(lid)
-
-    if len(filtered) < min_candidates:
-        return candidate_ids
-
-    return filtered
 
 
 def adjust_weights(query, base_weights):
@@ -94,7 +49,7 @@ class RecommendationPipeline:
         self.review_scorer = ReviewScorer(reviews_df)
         print("Ready.\n")
 
-    def recommend(self, query, top_k=None, weights=None):
+    def recommend(self, query, top_k=None, weights=None, hybrid=False):
         if top_k is None:
             top_k = CONFIG['pipeline']['final_top_k']
         if weights is None:
@@ -102,16 +57,20 @@ class RecommendationPipeline:
 
         # stage 1 — vector search
         print(f"Stage 1: vector search for '{query[:50]}...'")
-        search_results = self.searcher.search(query)
+        constraints = parse_constraints(query)
+        eligible = apply_constraints(self.listings.index, self.listings, constraints)
+        if not len(eligible):
+            return pd.DataFrame(columns=["id", "name", "price_per_night", "closeness_score"])
+        lexical_ids = []
+        if hybrid:
+            if not DB.exists():
+                raise FileNotFoundError("Run python -m src.local --build first")
+            with sqlite3.connect(DB) as db:
+                lexical_ids = [row[0] for row in search(
+                    db, query, "portland", CONFIG["pipeline"]["vector_search_top_k"])]
+        search_results = self.searcher.search(query, eligible=eligible, lexical_ids=lexical_ids)
         candidate_ids = [lid for lid, _ in search_results]
         cosine_scores = {lid: score for lid, score in search_results}
-
-        # constraint filtering
-        constraints = parse_constraints(query)
-        if constraints:
-            print(f"  constraints: {constraints}")
-            candidate_ids = apply_constraints(candidate_ids, self.listings, constraints)
-            print(f"  candidates after filtering: {len(candidate_ids)}")
 
         # stage 2 — pagerank
         print("Stage 2: personalized pagerank...")
@@ -155,14 +114,17 @@ def main():
     query = sys.argv[1] if len(sys.argv) > 1 else "quiet cabin in the woods with a hot tub"
 
     pipeline = RecommendationPipeline()
-    results = pipeline.recommend(query)
+    results = pipeline.recommend(query, hybrid="--hybrid" in sys.argv[2:])
 
+    if results.empty:
+        print("No matches within your constraints.")
     for i, row in results.iterrows():
         print(f"\n{'='*60}")
         print(f"#{results.index.get_loc(i) + 1}: {row['name']}")
         print(f"  score: {row['closeness_score']:.3f}")
-        print(f"  ${row['price_per_night']:.0f}/night | "
-              f"{row['review_scores_rating']:.1f}★ ({int(row['number_of_reviews'])} reviews)")
+        rating = row['review_scores_rating']
+        label = "Unrated" if pd.isna(rating) else f"{rating:.1f}★"
+        print(f"  ${row['price_per_night']:.0f}/night | {label} ({int(row['number_of_reviews'])} reviews)")
         print(f"  {row['neighbourhood_cleansed']} | {row['room_type']}")
 
 

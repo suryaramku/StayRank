@@ -22,7 +22,7 @@ class VectorSearcher:
         norms = np.linalg.norm(self.embeddings, axis=1, keepdims=True)
         self.embeddings_normed = self.embeddings / norms
 
-    def search(self, query, top_k=None):
+    def search(self, query, top_k=None, eligible=None, lexical_ids=None):
         if top_k is None:
             top_k = CONFIG['pipeline']['vector_search_top_k']
 
@@ -30,7 +30,19 @@ class VectorSearcher:
         query_normed = query_vec / np.linalg.norm(query_vec)
 
         similarities = self.embeddings_normed @ query_normed
-        top_indices = np.argsort(similarities)[::-1][:top_k]
+        indices = np.arange(len(similarities))
+        if eligible is not None:
+            indices = indices[np.isin(self.listing_ids, eligible)]
+        top_indices = indices[np.argsort(-similarities[indices])[:top_k]]
+
+        if lexical_ids:
+            from src.retrieval.fusion import reciprocal_rank_fusion
+            positions = {int(self.listing_ids[i]): i for i in indices}
+            fused = reciprocal_rank_fusion(
+                [int(self.listing_ids[i]) for i in top_indices],
+                [lid for lid in lexical_ids if lid in positions],
+            )
+            top_indices = [positions[lid] for lid in fused[:top_k]]
 
         return [
             (int(self.listing_ids[i]), float(similarities[i]))

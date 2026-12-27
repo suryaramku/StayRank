@@ -1,8 +1,61 @@
-# Airbnb Hybrid Recommendation System
+# StayRank
 
-A multi-stage recommendation engine that takes natural language queries (e.g., *"quiet cabin in the woods with a hot tub under $200/night"*) and returns the best-matching Airbnb listings, ranked using a pipeline that combines semantic search, graph algorithms, review analysis, and multi-criteria decision making.
+Search Inside Airbnb snapshots locally. There are two modes.
 
-Built on real data: over 10,000 listings and 500K+ reviews from [Inside Airbnb](http://insideairbnb.com/).
+| Mode | Coverage | Method |
+| --- | --- | --- |
+| Browser and src.local | 27,617 priced listings across four US cities after download | SQLite FTS5 BM25 with field weights |
+| src.pipeline | 3,635 Portland listings and 467,511 matching reviews | MiniLM, optional BM25 fusion, PageRank, cross-encoder and TOPSIS |
+
+## Run this checkout
+
+From the repo root, run `./StayRank.command` on macOS or `.venv/bin/python -m src.web`. Open http://127.0.0.1:8765 and use Ctrl+C in the server terminal to stop it. The app only listens on loopback. The links open Airbnb. Prices are USD snapshot prices, not live quotes.
+
+## Reproduce from a fresh clone
+
+Use Python 3.11 with SQLite FTS5. Explicitly select the virtual environment even if Conda is active.
+
+```sh
+uv venv --python 3.11
+uv pip install --python .venv/bin/python -r requirements.txt
+.venv/bin/python -m src.local --download
+.venv/bin/python -m unittest discover -s tests
+.venv/bin/python -m src.web
+```
+
+For the browser alone, installing PyYAML instead of the full requirements is sufficient. Skip --download to use just the bundled Portland files. The first browser start builds a missing index.
+
+## Search and expand the catalog
+
+```sh
+.venv/bin/python -m src.local --city chicago 'quiet studio under $150'
+.venv/bin/python -m src.local --city austin 'private room under $90'
+```
+
+The June 2026 Portland data lives in notes/recommendation-data. The downloader adds September 2026 snapshots for Austin (10,005 priced), Chicago (7,452) and Seattle (6,525). For another US city save a detailed [Inside Airbnb](https://insideairbnb.com/get-the-data/) listings.csv.gz as data/cities/cityname.csv.gz and run `.venv/bin/python -m src.local --build`. Use one non-overlapping snapshot per city. Duplicate listing IDs abort the rebuild. Missing and nonpositive prices are excluded.
+
+Search matches any remaining English keyword, with extra weight for title, neighborhood and amenities. A recognized room type and price cap are applied before the result limit. Price caps are inclusive. Amenities are preferences. Use the city dropdown for location. No booking history or availability is inferred.
+
+## Portland neural search
+
+The prepared checkout already has the local artifacts. For a fresh setup run these once from the repo root. Only load trusted, locally generated graph files.
+
+```sh
+export HF_HOME="$PWD/data/hf"
+.venv/bin/python -m src.data.loader
+.venv/bin/python -m src.graph.build_graph
+.venv/bin/python -m src.retrieval.embeddings
+.venv/bin/python -m src.local --build
+```
+
+Run a query with or without --hybrid. The first run downloads model weights. Subsequent runs can set HF_HUB_OFFLINE=1 after both models are cached.
+
+```sh
+export HF_HOME="$PWD/data/hf"
+.venv/bin/python -m src.pipeline 'quiet private room under $100' --hybrid
+```
+
+Hybrid mode merges dense and BM25 candidate lists using reciprocal rank fusion (k=60). TOPSIS still uses cosine similarity for the semantic feature. Graph construction compares every listing pair, so keep it city-specific. To assess retrieval quality, pool candidates from each method, grade relevance blinded to method and compare NDCG@10 on held-out queries before adopting a learned ranker.
 
 ## How It Works
 
@@ -62,40 +115,6 @@ src/
 │   └── topsis.py              # Multi-criteria final ranking
 └── pipeline.py                # End-to-end orchestrator
 ```
-
-## Data
-
-- **Listings**: 4,199 properties with 90 columns → cleaned to 3,635 rows with 25 engineered amenity features
-- **Reviews**: 506,132 guest reviews with free-text comments
-- Source: [Inside Airbnb](http://insideairbnb.com/) (Portland, OR)
-
-## Setup
-
-```bash
-pip install -r requirements.txt
-```
-
-### Run preprocessing (once):
-```bash
-python -m src.data.loader
-python -m src.retrieval.embeddings
-python -m src.graph.build_graph
-```
-
-### Run a query:
-```bash
-python -m src.pipeline "quiet cabin in the woods with a hot tub"
-```
-
-## Tech Stack
-
-| Component | Tool |
-|-----------|------|
-| Embeddings | sentence-transformers (all-MiniLM-L6-v2) |
-| Cross-Encoder | ms-marco-MiniLM-L-6-v2 |
-| Graph | NetworkX |
-| Language | Python |
-| Data Processing | pandas, numpy |
 
 ## Design Decisions
 
