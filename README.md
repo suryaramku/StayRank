@@ -4,7 +4,7 @@ Search Inside Airbnb snapshots locally. There are two modes.
 
 | Mode | Coverage | Method |
 | --- | --- | --- |
-| Browser and src.local | 27,617 priced listings across four US cities after download | SQLite FTS5 BM25 with field weights |
+| Browser and src.local | 27,617 priced listings across four US cities after download | SQLite BM25, plus optional MiniLM and FAISS in the browser |
 | src.pipeline | 3,635 Portland listings and 467,511 matching reviews | MiniLM, optional BM25 fusion, PageRank, cross-encoder and TOPSIS |
 
 ## Run this checkout
@@ -24,6 +24,24 @@ uv pip install --python .venv/bin/python -r requirements.txt
 ```
 
 For the browser alone, installing PyYAML instead of the full requirements is sufficient. Skip --download to use just the bundled Portland files. The first browser start builds a missing index.
+
+## How the browser search works
+
+Build the listing vectors once after downloading the catalog. Stop the server before rebuilding data. Run these from the repo root with the full requirements installed.
+
+```sh
+.venv/bin/python -m src.catalog
+.venv/bin/python -m src.benchmark
+.venv/bin/python -m src.web
+```
+
+1. Offline, `src.local` converts compressed snapshots into a SQLite full-text index. The listing ID links each database row to a vector.
+2. Offline, `src.catalog` encodes a short profile per listing with MiniLM (64-token limit, 384 normalized float32 values). Short profiles reduce build cost and can omit details. The saved file includes a digest of the database so the server can detect a stale index on startup.
+3. At startup, `src.hybrid` loads these vectors into FAISS IndexFlatIP. A normalized dot product gives cosine similarity. This is exact linear search. At 27,617 rows the vector payload is about 40.5 MiB. Measure latency before switching to approximate search.
+4. For each query, city, recognized room type and price cap restrict eligible results. Keyword mode uses weighted BM25. Semantic mode embeds the query once and retrieves nearby eligible listings. Hybrid retrieves 50 per method and adds 1/(60 + rank) for each list a listing appears on. The browser displays the top ten and their original ranks.
+5. Compare the same query in all three modes. The benchmark checks constraints and measures warm retrieval time, excluding model loading and page rendering. It cannot tell you which results are more relevant.
+
+Without data/search.npz the browser runs keyword search alone. After changing the database, rerun src.catalog before restarting. The Portland graph and review reranker below are a separate experiment.
 
 ## Search and expand the catalog
 
