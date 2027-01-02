@@ -1,0 +1,37 @@
+name: StayRank CI
+on:
+  push:
+    branches: [main, codex/compose-ci]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare disposable catalog and check Compose
+        run: |
+          python3 scripts/prepare.py --fixture
+          docker compose config --quiet
+      - name: Build the CPU image
+        run: docker compose build api
+      - name: Run unit tests in the image
+        run: |
+          docker compose run --rm --no-deps --user root -v "$PWD/tests:/app/tests:ro" api \
+            sh -ec 'pip install --no-cache-dir httpx==0.28.1 && python -m unittest discover -s tests'
+      - name: Start the stack
+        run: docker compose up -d --wait --wait-timeout 150
+      - name: Check the search, cache and click flow
+        run: python3 scripts/smoke.py
+      - name: Show failed service logs
+        if: failure()
+        run: docker compose logs --tail 60
+      - name: Shut down disposable services
+        if: always()
+        run: docker compose down --volumes

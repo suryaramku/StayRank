@@ -1,0 +1,43 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: stayrank
+      POSTGRES_DB: stayrank
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run python3 scripts/prepare.py first}
+    volumes:
+      - events:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "stayrank", "-d", "stayrank"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  api:
+    build: .
+    ports:
+      - "127.0.0.1:${STAYRANK_HTTP_PORT:-8877}:8765"
+    environment:
+      DATABASE_URL: postgresql://stayrank:${POSTGRES_PASSWORD}@db:5432/stayrank
+      REDIS_URL: redis://redis:6379/0
+    volumes:
+      - ./data/serving:/app/data:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/health', timeout=4)"]
+      interval: 5s
+      timeout: 6s
+      retries: 24
+volumes:
+  events:
