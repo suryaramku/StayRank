@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 import psycopg
 
+from src.cache import RankingCache
 from src.events import Events, local_dsn
 from src.local import DB
 from src.preferences import amenity_index
@@ -36,6 +37,18 @@ def create_app():
         amenities = amenity_index(db)
     evidence = load_reviews() if engine else {}
     app = FastAPI(title="StayRank",version="2.0")
+
+    cache = RankingCache.configured(DB, engine)
+
+    def ranked(q,city,mode):
+        def compute(text,location,method):
+            with sqlite3.connect(DB) as db:
+                return lookup(db,text,location,method,engine,evidence,amenities)
+        return cache.run(compute,q,city,mode)
+
+    @app.get("/api/cache")
+    def cache_stats():
+        return cache.stats()
 
     def record(result):
         try:
@@ -66,9 +79,10 @@ def create_app():
     @app.get("/",response_class=HTMLResponse,include_in_schema=False)
     def home(q: str | None=Query(None,max_length=180),city: str=Query("",max_length=60),
              mode: str="reviews"):
-        with sqlite3.connect(DB) as db:
-            return page(db, "quiet apartment in Chicago under $150" if q is None else q.strip(),
-                        city,mode,engine,evidence,amenities,(record if q is not None else False) if events else None)
+        query = "quiet apartment in Chicago under $150" if q is None else q.strip()
+        return page(None,query,city,mode,engine,evidence,amenities,
+                    (record if q is not None else False) if events else None,
+                    cached=ranked(query,city,mode))
 
     @app.get("/api/search")
     def search(q: str=Query(min_length=1,max_length=180),city: str=Query("",max_length=60),
@@ -76,8 +90,7 @@ def create_app():
         """Return ranked stays. A null search_id means logging is disabled or failed."""
         if not q.strip():
             raise HTTPException(422,"Enter a search query")
-        with sqlite3.connect(DB) as db:
-            result,_,_ = lookup(db,q.strip(),city.lower(),mode,engine,evidence,amenities)
+        result,_,_ = ranked(q.strip(),city,mode)
         if events:
             result["search_id"] = record(result)
         return result

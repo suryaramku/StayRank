@@ -246,3 +246,7 @@ HF_HUB_OFFLINE=1 .venv/bin/python -m src.sentiment.finetune
 The model reads the aspect and sentence as a pair. The pilot uses four epochs, batch size 32, 64 tokens, AdamW with learning rate 0.00004 and inverse square root class weighting. The default comparison requires complete human development labels. The optional --source ai reads a separate local ai-dev.jsonl containing id and label, and is restricted to development. It measures agreement with another AI reviewer. Use --split test with human labels only after freezing model decisions.
 
 The four-class comparison covers all five topics. The separate comparison with live rules only covers quietness and internet. Neutral and unrelated map to no signal there. Compare complaints detected and warnings issued before changing production ranking. This sentence-level diagnostic does not measure search relevance.
+
+## Redis and load testing
+
+See the [benchmark guide](bench/README.md) for startup, cache settings, isolated Locust tests and measured results.

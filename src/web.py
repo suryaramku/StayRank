@@ -58,8 +58,8 @@ def lookup(db, query, city, mode, engine, evidence, amenities):
                 retrieval_ms=round(elapsed,2),results=items,search_id=None), modes, cities
 
 
-def page(db, query, city, mode="reviews", engine=None, evidence=None, amenities=None, record=None):
-    result,modes,cities = lookup(db,query,city,mode,engine,evidence,amenities)
+def page(db, query, city, mode="reviews", engine=None, evidence=None, amenities=None, record=None, cached=None):
+    result,modes,cities = cached or lookup(db,query,city,mode,engine,evidence,amenities)
     city, mode, filters = result["city"],result["mode"],result["filters"]
     required, elapsed, results = filters["amenities"],result["retrieval_ms"],result["results"]
     search_id = record(result) if record and query else None
@@ -113,7 +113,7 @@ def page(db, query, city, mode="reviews", engine=None, evidence=None, amenities=
     <a href="/?q=pet-friendly+Austin+with+free+parking">Austin with a dog</a></nav>
     <aside>Filters {chip_html or "· None"}</aside>
     <small>{info} A single city in your query overrides the dropdown.</small>
-    <section><h2>{len(results)} top matches</h2><small>{modes[mode]} search · {elapsed:.0f} ms</small></section>
+    <section><h2>{len(results)} top matches</h2><small>{modes[mode]} search · {elapsed:.0f} ms · Cache {result.get('cache','disabled')}</small></section>
     {cards}</main><footer>Snapshot prices. Check current availability and fees on Airbnb.
     <a href="https://insideairbnb.com/get-the-data/">Inside Airbnb · CC BY 4.0</a></footer>
     <small>Guest feedback uses English phrase counts. Other preferences may only affect text similarity.</small>""" + CLICK_SCRIPT + "</html>"
