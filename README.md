@@ -13,9 +13,20 @@ Try “quiet apartment in Chicago under $150”. City, maximum nightly price and
 
 The browser merges two ranked lists, then adjusts 50 candidates using stored guest comments when quietness or internet quality matters. Open **Why this result?** for the two retrieval ranks and position before and after the adjustment. The full review text and experimental classifier are not queried at request time.
 
+## FastAPI and PostgreSQL
+
+Run `./StayRank.command` after installing both requirements files. The launcher uses a private local PostgreSQL instance in data/postgres with persistent tables and no TCP listener on macOS. For an existing PostgreSQL database set DATABASE_URL in the environment. It takes precedence. Use a dedicated database with table creation privileges. Running python -m src.web without either DATABASE_URL or STAYRANK_LOCAL_PG=1 leaves event logging off. The container needs DATABASE_URL for logging.
+
+- Open http://127.0.0.1:8765/docs to try the API. GET /health shows database readiness.
+- GET /api/search?q=quiet%20studio returns the actual mode, filters, results and a search ID. A null ID means logging was disabled or failed. The default homepage preview is excluded. Each explicit request, including a refresh, creates another search.
+- POST /api/clicks accepts the returned search_id and listing_id as strings. Listing IDs can exceed JavaScript integer precision. Only one click per search and listing counts. Browser click reporting is best effort.
+- Run `.venv/bin/python -m src.engagement` for counts and click-through rates by rank. Read src/events.sql for the schema and src/engagement.sql for the joins.
+
+SQLite still serves the catalog. PostgreSQL stores raw submitted query text, city, filters, mode, retrieval time, ranked IDs and timestamps. The app adds no user identifier. Treat search text as sensitive. Data persists until deleted. Deleting a search cascades to its results and clicks. Protect access and set retention before public use. Served results include items below the fold. A click measures link interest and may reflect position bias. It does not establish a booking or a causal ranking improvement.
+
 ## Hosting
 
-The local launch and the Dockerfile share a WSGI application. A Python host runs that application while your computer is off. A public deployment needs a hosting account and a machine with enough disk and RAM for the model and catalog. The Dockerfile is a build recipe for a Linux CPU host. It downloads the public snapshots and encoder and builds indexes during image creation. The first build requires network access and can take several minutes. The container honors PORT and serves /health. Do not publish the local data directory or sentiment annotations.
+The local launch and the Dockerfile share a FastAPI application served by Uvicorn. A Python host runs that application while your computer is off. A public deployment needs a hosting account and a machine with enough disk and RAM for the model and catalog. The Dockerfile is a build recipe for a Linux CPU host. It downloads the public snapshots and encoder and builds indexes during image creation. The first build requires network access and can take several minutes. The container honors PORT and serves /health. Do not publish the local data directory or sentiment annotations.
 
 ```sh
 docker build -t stayrank .
@@ -32,13 +43,13 @@ Use Python 3.11 with SQLite FTS5. Explicitly select the virtual environment even
 
 ```sh
 uv venv --python 3.11
-uv pip install --python .venv/bin/python -r requirements.txt
+uv pip install --python .venv/bin/python -r requirements.txt -r requirements-local.txt
 .venv/bin/python -m src.local --download
 .venv/bin/python -m unittest discover -s tests
 .venv/bin/python -m src.web
 ```
 
-For the browser alone, installing PyYAML instead of the full requirements is sufficient. Skip --download to use just the bundled Portland files. The first browser start builds a missing index.
+Skip --download to use just the bundled Portland files. The first browser start builds a missing index.
 
 ## How the browser search works
 
