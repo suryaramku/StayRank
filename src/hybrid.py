@@ -40,13 +40,15 @@ class CatalogSearch:
         self.model = encoder()
         self.lock = Lock()
 
-    def dense(self, query, city, limit):
+    def dense(self, query, city, limit, allowed=None):
         filters = parse_constraints(query)
         eligible = self.prices <= filters.get("max_price", np.inf)
         if city:
             eligible &= self.cities == city.lower()
         if "room_type" in filters:
             eligible &= self.rooms == filters["room_type"]
+        if allowed is not None:
+            eligible &= np.isin(self.ids, np.fromiter(allowed,dtype=np.int64))
         if not eligible.any():
             return []
         with self.lock:
@@ -54,11 +56,11 @@ class CatalogSearch:
         best = neighbors(self.index, vector, eligible, limit)
         return self.ids[best].tolist()
 
-    def rank(self, db, query, city, mode="hybrid", limit=10):
+    def rank(self, db, query, city, mode="hybrid", limit=10, allowed=None):
         pool = max(limit, 50)
         keywords = [] if mode == "semantic" else [
-            row[0] for row in search(db, query, city, pool)]
-        dense = [] if mode == "keyword" else self.dense(query, city, pool)
+            row[0] for row in search(db, query, city, pool, allowed)]
+        dense = [] if mode == "keyword" else self.dense(query, city, pool, allowed)
         order = reciprocal_rank_fusion(keywords, dense)
         ranks = [{lid: i for i, lid in enumerate(ids, 1)} for ids in (keywords, dense)]
         return [(self.rows[lid], *(r.get(lid) for r in ranks)) for lid in order[:limit]]

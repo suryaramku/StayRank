@@ -54,9 +54,14 @@ def build(download=False):
         print(db.execute("SELECT city,count(*) FROM stays GROUP BY city").fetchall())
 
 
-def search(db, query, city=None, limit=10):
+def search(db, query, city=None, limit=10, allowed=None):
     filters = parse_constraints(query)
     clauses, args = [], []
+    if allowed is not None:
+        if not allowed:
+            return []
+        db.create_function("allowed_listing", 1, allowed.__contains__)
+        clauses.append("allowed_listing(rowid)")
     for key, predicate in (("max_price", "price <= ?"), ("room_type", "room = ?")):
         if key in filters:
             clauses.append(predicate)

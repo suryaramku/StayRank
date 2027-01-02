@@ -1,87 +1,110 @@
 """Loopback-only browser UI for the multi-city search."""
-import sqlite3
+import re
+from src.review_rank import rerank, explain
 import os
 from time import perf_counter
 from html import escape
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
+from wsgiref.simple_server import make_server
+
 from src.local import DB, build, search
 
-STYLE = """
-body{background:#f6f5ef;color:#133d36;margin:7vh auto;width:min(92%,850px);font:16px system-ui}
-h1{font:normal 54px Georgia;margin:12px 0}small{letter-spacing:2px;font-weight:bold}
-form,article{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-form{margin:30px 0}input,select,button{font:inherit;padding:14px;border:1px solid #bbc9bf;border-radius:10px}
-input{flex:1;min-width:190px}button{background:#13574b;color:white;cursor:pointer}
-article{border-top:1px solid #ccd6ce;padding:18px 0}div{flex:1}a{color:inherit;font-size:18px;font-weight:600}
-p{margin:6px 0;color:#476860}b{font-size:20px}
-"""
+from pathlib import Path
+from src.preferences import requested, amenity_index, eligible_ids
+from src.review_rank import aspects
+from src.constraints import parse_constraints
+
+STYLE = Path(__file__).with_name("stay.css").read_text()
 
 
-def page(db, query, city, mode="hybrid", engine=None):
+def page(db, query, city, mode="reviews", engine=None, evidence=None, amenities=None):
     modes = {"keyword": "Keyword"}
     if engine is not None:
+        if evidence:
+            modes["reviews"] = "Review-aware"
         modes.update(semantic="Semantic", hybrid="Hybrid")
     if mode not in modes:
-        mode = "keyword"
+        mode = "hybrid" if engine else "keyword"
     selector = "".join(f'<option value="{key}" {"selected" if mode == key else ""}>{label}</option>'
                        for key, label in modes.items())
     cities = db.execute("SELECT city,count(*) FROM stays GROUP BY city").fetchall()
+    mentioned = [c for c, _ in cities if re.search(r"\b"+re.escape(c)+r"\b", query.lower())]
+    if len(mentioned) == 1:
+        city = mentioned[0]
     options = "".join(f'<option value="{escape(c)}" {"selected" if city == c else ""}>{escape(c.title())} ({n:,})</option>'
                       for c, n in cities)
     start = perf_counter()
+    filters = parse_constraints(query)
+    required = requested(query)
+    if required and amenities is None:
+        amenities = amenity_index(db)
+    allowed = eligible_ids(amenities, required)
     results = []
+    original = {}
     if query:
         if engine:
-            results = engine.rank(db, query, city, mode)
+            if mode == "reviews":
+                pool = engine.rank(db, query, city, "hybrid", 50, allowed)
+                original = {item[0][0]: i for i,item in enumerate(pool,1)}
+                results = rerank(pool, evidence, query)[:10]
+            else:
+                results = engine.rank(db, query, city, mode, allowed=allowed)
         else:
-            results = [(row, i, None) for i, row in enumerate(search(db, query, city), 1)]
+            results = [(row, i, None) for i, row in enumerate(search(db, query, city, allowed=allowed), 1)]
     elapsed = (perf_counter() - start) * 1000
-    cards = "".join(f"""<article><div><a href="https://www.airbnb.com/rooms/{lid}">{escape(name)}</a>
-        <p>{escape(c.title())} · {escape(room)}</p>
-        <p>Keyword rank {kw or "—"} · Semantic rank {sem or "—"}</p></div><b>${price:,.2f}</b> / night</article>"""
-                    for (lid, c, price, room, name), kw, sem in results)
-    if query and not results:
-        cards = "<p>No matches. Try another city, budget or keyword.</p>"
+    chips = ([city.title()] if city else []) + required
+    if "max_price" in filters:
+        chips.append(f"Up to ${filters['max_price']:g}")
+    if "room_type" in filters:
+        chips.append(filters["room_type"])
+    chip_html = "".join(f"<span>{escape(c)}</span>" for c in chips)
+    topics = aspects(query) if mode=="reviews" else []
+    cues = " and ".join({1:"quietness",3:"Wi-Fi quality"}[i] for i in topics)
+    info = f"Guest feedback affects order for {cues}." if cues else "Order uses listing text and your selected search method."
+    cards = []
+    for rank, ((lid,c,price,room,name), kw,sem) in enumerate(results,1):
+        area = db.execute("SELECT area FROM stays WHERE rowid=?", (lid,)).fetchone()[0]
+        location = " · ".join(escape(v) for v in (area,c.title(),room) if v)
+        review = ""
+        why = f"Keyword rank {kw or '—'} · Semantic rank {sem or '—'}"
+        if mode=="reviews":
+            row = evidence.get(lid)
+            review = f"<p>{explain(row,query)}</p>"
+            if topics:
+                why += f"<p>Before guest feedback #{original[lid]} · After #{rank}. "
+                why += "Warnings count twice as much as praise. A few mentions have less influence. Missing evidence adds no bonus or penalty.</p>"
+        if required:
+            why += "<p>Listed amenities include " + escape(", ".join(required)) + ".</p>"
+        cards.append(f"""<article><em>{rank:02d}</em><div>
+          <h3><a href="https://www.airbnb.com/rooms/{lid}" target="_blank" rel="noopener noreferrer">{escape(name)} ↗</a></h3>
+          <small>{location}</small>{review}
+          <details><summary>Why this result?</summary><div>{why}</div>
+          <small>Ranks come from the top 50 per method. A dash means absent or unused.</small></details></div>
+          <div><b>${price:,.2f}</b><br><small>per night</small></div></article>""")
+    cards = "".join(cards) or "<article style='display:block'>No matches. Try removing an amenity, raising your budget or changing the city.</article>"
     return f"""<!doctype html><html lang="en"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>StayRank</title><style>{STYLE}</style>
-    <small>STAYRANK / LOCAL SEARCH</small><h1>Find a stay</h1>
-    <p>{sum(n for _, n in cities):,} listings · {modes[mode]} search · {elapsed:.0f} ms · Snapshot prices and availability may change.</p>
-    <form><select name="city" aria-label="City"><option value="">All cities</option>{options}</select>
-    <select name="mode" aria-label="Ranking method">{selector}</select>
-    <input name="q" aria-label="Search" maxlength="180" value="{escape(query)}" placeholder="Quiet studio under $150">
-    <button>Search</button></form>
-    <p>Hybrid combines the top 50 from each method. A dash means outside the top 50 or unused.</p>{cards}</html>"""
-
-
-class Handler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        url = urlsplit(self.path)
-        if url.path != "/":
-            return self.send_error(404)
-        args = parse_qs(url.query, keep_blank_values=True)
-        with sqlite3.connect(DB) as db:
-            body = page(db, args.get("q", ["quiet studio under $150"])[0][:180],
-                        args.get("city", [""])[0], args.get("mode", ["hybrid"])[0],
-                        self.server.engine).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+    <title>StayRank · Find a stay</title><style>{STYLE}</style>
+    <header><strong>StayRank</strong><small>{sum(n for _, n in cities):,} stays · {len(cities)} cities · USD</small></header>
+    <main><h1>What matters for your stay?</h1>
+    <form><input name="q" aria-label="Describe your stay" maxlength="180" required value="{escape(query)}" placeholder="Quiet apartment with Wi-Fi under $150">
+    <select name="city" aria-label="City"><option value="">All cities</option>{options}</select>
+    <select name="mode" aria-label="Ranking method">{selector}</select><button>Search</button></form>
+    <nav>Try <a href="/?q=quiet+apartment+in+Chicago+under+%24150">Quiet Chicago stay</a>
+    <a href="/?q=Seattle+with+Wi-Fi+and+a+workspace">Seattle work trip</a>
+    <a href="/?q=pet-friendly+Austin+with+free+parking">Austin with a dog</a></nav>
+    <aside>Filters {chip_html or "· None"}</aside>
+    <small>{info} A single city in your query overrides the dropdown.</small>
+    <section><h2>{len(results)} top matches</h2><small>{modes[mode]} search · {elapsed:.0f} ms</small></section>
+    {cards}</main><footer>Snapshot prices. Check current availability and fees on Airbnb.
+    <a href="https://insideairbnb.com/get-the-data/">Inside Airbnb · CC BY 4.0</a></footer>
+    <small>Guest feedback uses English phrase counts. Other preferences may only affect text similarity.</small></html>"""
 
 
 if __name__ == "__main__":
+    from src.serve import create_app
     if not DB.exists():
         build()
     port = int(os.environ.get("STAYRANK_PORT", 8765))
-    engine = None
-    if DB.with_suffix(".npz").exists():
-        from src.hybrid import CatalogSearch
-        with sqlite3.connect(DB) as db:
-            engine = CatalogSearch(db)
-    with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
-        server.engine = engine
-        print(f"Open http://127.0.0.1:{port}  (Ctrl+C to stop)", flush=True)
+    with make_server("127.0.0.1",port,create_app()) as server:
+        print(f"Open http://127.0.0.1:{port}",flush=True)
         server.serve_forever()

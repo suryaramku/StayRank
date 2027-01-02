@@ -18,3 +18,6 @@
   - Caching cross-encoder results (Redis or lru_cache)
   - Serving embeddings from a vector DB (Pinecone/Weaviate) vs in-memory numpy
   - API layer (FastAPI) in front of the pipeline
+
+## Review sentiment (deferred)
+- Revisit whether MiniLM needs further fine-tuning to understand guest sentiment about specific features, especially mixed reviews and negation. Compare the pilot with the live rules on human-labeled examples before changing search rankings.

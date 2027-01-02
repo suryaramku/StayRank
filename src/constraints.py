@@ -6,14 +6,18 @@ def parse_constraints(query):
     constraints = {}
 
     price_match = re.search(
-        r'(?:under|below|less than|cheaper than|max|<)\s*\$?\s*(\d+(?:\.\d+)?)',
+        r'(?:under|below|less than|cheaper than|up to|at most|no more than|budget(?: of)?|max(?:imum)?|<)\s*\$?\s*(\d[\d,]*(?:\.\d+)?)',
         query, re.IGNORECASE
     )
+    if not price_match:
+        price_match = re.search(r"\$([\d,]+(?:\.\d+)?)\s*(?:or less|max|and under|or below)", query, re.I)
     if price_match:
-        constraints['max_price'] = float(price_match.group(1))
+        constraints['max_price'] = float(price_match.group(1).replace(',', ''))
 
     query_lower = query.lower()
-    for alias, room_type in CONFIG['room_type_aliases'].items():
+    for alias, room_type in sorted(CONFIG["room_type_aliases"].items(), key=lambda pair: -len(pair[0])):
+        if alias in ("private","shared"):
+            continue
         if re.search(r"\b" + re.escape(alias) + r"\b", query_lower):
             constraints['room_type'] = room_type
             break

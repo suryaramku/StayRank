@@ -1,0 +1,12 @@
+*
+!src/
+!src/**
+**/__pycache__
+!config.yaml
+!requirements.txt
+!notes/
+notes/*
+!notes/recommendation-data/
+notes/recommendation-data/*
+!notes/recommendation-data/listings.csv.gz
+!notes/recommendation-data/reviews.csv.gz

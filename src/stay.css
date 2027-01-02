@@ -1,0 +1,33 @@
+*{box-sizing:border-box}
+:root{--ink:#153d35;--muted:#506861;--line:#d9e1da;--mint:#e2f1e7}
+body{margin:0 auto;padding:0 24px 44px;max-width:1010px;background:#f8f8f2;color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+header,nav,form,section,aside,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,section,footer{justify-content:space-between}
+header{border-bottom:1px solid var(--line);padding:23px 0}
+strong{font: bold 26px Georgia;letter-spacing:-1px}
+small,footer,aside{font-size:14px;color:var(--muted)}
+h1{font:clamp(38px,6vw,60px)/1.05 Georgia;letter-spacing:-1.7px;margin:35px 0 22px}
+form{background:white;padding:9px;border:1px solid #b8cdc2;border-radius:16px;box-shadow:0 5px 16px #13413908;gap:6px}
+input,button,select{border:0;font:inherit;background:white;color:inherit;padding:13px 10px;border-radius:10px}
+input{flex:1;min-width:185px}
+select{font-size:14px;background:#f0f4ee;max-width:100%}
+button{background:var(--ink);color:white;cursor:pointer;font-weight:600;padding-inline:22px}
+a{color:inherit;text-underline-offset:3px}
+nav{margin:15px 0;font-size:14px}
+nav a{color:#236954}
+aside{margin:13px 0;gap:6px}
+span{padding:4px 10px;border-radius:8px;background:var(--mint);color:#16533c;font-size:13px}
+section{margin:26px 0 14px}
+h2{font-size:19px;margin:0}
+article{background:white;border:1px solid var(--line);border-radius:16px;margin:12px 0;padding:22px;display:grid;grid-template-columns:38px 1fr auto;gap:12px}
+em{font:italic 24px Georgia;color:#758f83}
+h3{font-size:19px;line-height:1.3;margin:0 0 4px}
+h3 a{text-decoration:none}
+a:hover{text-decoration:underline}
+p{margin:9px 0;color:var(--muted)}
+b{font-size:22px;white-space:nowrap}
+summary{cursor:pointer;color:#236954;font-weight:600;font-size:14px}
+details{margin-top:12px;font-size:14px}
+footer{border-top:1px solid var(--line);margin-top:24px;padding-top:15px}
+:focus-visible{outline:3px solid #df8c32}
+@media(max-width:740px){body{padding-inline:14px}article{grid-template-columns:1fr auto;padding:15px}em{display:none}b,h3{font-size:16px}input{flex-basis:100%}button{flex:1}select{flex:1;padding-inline:5px}header{gap:4px}small{font-size:13px}}
