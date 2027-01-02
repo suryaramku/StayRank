@@ -1,13 +1,12 @@
 FROM python:3.11-slim
 WORKDIR /app
-ENV HF_HOME=/app/data/hf OMP_NUM_THREADS=2 TOKENIZERS_PARALLELISM=false
+ENV HF_HOME=/app/data/hf OMP_NUM_THREADS=2 TOKENIZERS_PARALLELISM=false \
+    HF_HUB_OFFLINE=1 PORT=8765 PYTHONDONTWRITEBYTECODE=1
 RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt .
 RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.5.1 && pip install --no-cache-dir -r requirements.txt
 COPY config.yaml .
 COPY src/ src/
-COPY notes/recommendation-data/listings.csv.gz notes/recommendation-data/reviews.csv.gz notes/recommendation-data/
-RUN python -m src.local --download && python -m src.catalog && python -m src.reviews --download
-ENV HF_HUB_OFFLINE=1 PORT=8765
+USER 10001:10001
 EXPOSE 8765
 CMD ["sh","-c","exec uvicorn src.serve:create_app --factory --host 0.0.0.0 --port $PORT --no-access-log"]

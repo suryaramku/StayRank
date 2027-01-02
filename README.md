@@ -24,14 +24,38 @@ Run `./StayRank.command` after installing both requirements files. The launcher 
 
 SQLite still serves the catalog. PostgreSQL stores raw submitted query text, city, filters, mode, retrieval time, ranked IDs and timestamps. The app adds no user identifier. Treat search text as sensitive. Data persists until deleted. Deleting a search cascades to its results and clicks. Protect access and set retention before public use. Served results include items below the fold. A click measures link interest and may reflect position bias. It does not establish a booking or a causal ranking improvement.
 
-## Hosting
+## Docker Compose
 
-The local launch and the Dockerfile share a FastAPI application served by Uvicorn. A Python host runs that application while your computer is off. A public deployment needs a hosting account and a machine with enough disk and RAM for the model and catalog. The Dockerfile is a build recipe for a Linux CPU host. It downloads the public snapshots and encoder and builds indexes during image creation. The first build requires network access and can take several minutes. The container honors PORT and serves /health. Do not publish the local data directory or sentiment annotations.
+Use Docker with Compose v2 or newer. On this Mac the dedicated Colima profile keeps StayRank separate from other projects. For Docker Desktop or Linux omit both Colima lines.
 
 ```sh
-docker build -t stayrank .
-docker run --rm -p 127.0.0.1:8765:8765 stayrank
+colima start --profile stayrank --activate=false
+export DOCKER_CONTEXT=colima-stayrank
 ```
+
+On a fresh clone install the Python dependencies as described below, then run the offline jobs once. Skip these commands when the full catalog, vectors, encoder cache and review counts already exist.
+
+```sh
+.venv/bin/python -m src.local --download
+.venv/bin/python -m src.catalog
+.venv/bin/python -m src.reviews --download
+```
+
+From the repository root, stage the serving files and launch the stack.
+
+```sh
+python3 scripts/prepare.py
+docker compose up -d --build --wait
+docker compose ps
+```
+
+Open http://127.0.0.1:8877/ or http://127.0.0.1:8877/docs. The native app on port 8765 is separate. The Dockerfile installs CPU dependencies and packages the API. The app reads a mounted catalog, vectors, model and aggregated reviews from data/serving. The preparation script also creates a local .env with a random PostgreSQL password. Keep it with the database and out of source control. If .env already exists, supply a URL-safe POSTGRES_PASSWORD there.
+
+Compose starts PostgreSQL and Redis first, then starts FastAPI after their health checks pass. Only FastAPI is published to the host, on loopback. PostgreSQL uses a named volume for interaction history. Redis uses disposable memory. Use `docker compose logs -f api` to debug. Use `docker compose down` to stop and preserve database records. Adding --volumes deletes that history. Stop the stack before restaging data. A data refresh does not require rebuilding the image.
+
+## GitHub Actions
+
+[StayRank CI](.github/workflows/ci.yml) builds the image, runs unit tests inside it, and starts a disposable Compose stack. A synthetic listing exercises keyword search, cache misses and hits, distinct search IDs, and duplicate click handling. CI avoids external dataset and model downloads. It does not evaluate neural ranking quality. No workflow publishes images or deploys the application publicly.
 
 ## Run this checkout
 
